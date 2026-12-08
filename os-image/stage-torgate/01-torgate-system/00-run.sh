@@ -44,6 +44,7 @@ install -m 644 files/etc/systemd/system/tor@default.service.d/torwg.conf "${ROOT
 install -m 644 files/etc/systemd/system/wg-quick@wg-admin.service.d/filter.conf "${ROOTFS_DIR}/etc/systemd/system/wg-quick@wg-admin.service.d/filter.conf"
 
 for sbin_file in files/usr/local/sbin/*; do
+  [ -f "$sbin_file" ] || continue
   name="$(basename "$sbin_file")"
   install -m 700 "$sbin_file" "${ROOTFS_DIR}/usr/local/sbin/${name}"
 done

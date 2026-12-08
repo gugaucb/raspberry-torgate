@@ -10,7 +10,7 @@ DEPLOY_DIR="${OS_DIR}/deploy"
 PREPARE_ONLY=0
 CLEAN=0
 SKIP_VALIDATE=0
-PIGEN_REF="arm64"
+PIGEN_REF="bookworm-arm64"
 VERSION="0.1.1"
 
 while [[ $# -gt 0 ]]; do
@@ -26,7 +26,7 @@ Uso: bash os-image/build.sh [opções]
   --prepare-only      Compila binários ARM64 e prepara staging sem rodar Docker pi-gen
   --clean             Limpa work/ e staging/ antes de iniciar
   --skip-validate     Pula os-image/validate.sh
-  --pigen-ref REF     Branch/tag do RPi-Distro/pi-gen (padrão: arm64)
+  --pigen-ref REF     Branch/tag do RPi-Distro/pi-gen (padrão: bookworm-arm64)
   --version VER       Versão da imagem gerada (padrão: 0.1.1)
 HELP
       exit 0
@@ -78,6 +78,7 @@ fi
 echo "==> Preparando stage-torgate no workspace pi-gen..."
 rm -rf "${PIGEN_DIR}/stage-torgate"
 cp -a "${OS_DIR}/stage-torgate" "${PIGEN_DIR}/stage-torgate"
+find "${PIGEN_DIR}/stage-torgate" -name '__pycache__' -type d -exec rm -rf {} +
 cp "${OS_DIR}/config" "${PIGEN_DIR}/config"
 
 mkdir -p "${PIGEN_DIR}/stage-torgate/01-torgate-system/files/usr/local/bin"
