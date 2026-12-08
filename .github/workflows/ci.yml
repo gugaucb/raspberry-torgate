@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Run go vet
+        run: |
+          (cd torgate && go vet ./...)
+          (cd os-image/setup-wizard && go vet ./...)
+
+      - name: Run offline validation suite
+        run: bash os-image/validate.sh
+
+      - name: Verify ARM64 staging assembly
+        run: bash os-image/build.sh --prepare-only --skip-validate

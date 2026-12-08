@@ -10,10 +10,24 @@ on:
         description: 'Versão da imagem (sem prefixo v)'
         required: false
         default: '0.1.1'
+      runner:
+        description: 'GitHub Actions runner'
+        type: choice
+        options:
+          - ubuntu-24.04-arm
+          - ubuntu-latest
+        default: ubuntu-24.04-arm
+
+concurrency:
+  group: build-os-image-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -23,22 +37,28 @@ jobs:
         with:
           go-version: '1.23'
 
-      - name: Install validation utilities
+      - name: Run go vet
         run: |
-          sudo apt-get update
-          sudo apt-get install -y file python3
+          (cd torgate && go vet ./...)
+          (cd os-image/setup-wizard && go vet ./...)
 
       - name: Run offline validation suite
         run: bash os-image/validate.sh
 
   build-image:
     needs: validate
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 90
     permissions:
       contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/share/swift || true
+          df -h /
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -46,6 +66,7 @@ jobs:
           go-version: '1.23'
 
       - name: Setup QEMU for ARM64
+        if: ${{ (inputs.runner || 'ubuntu-24.04-arm') == 'ubuntu-latest' }}
         uses: docker/setup-qemu-action@v3
         with:
           platforms: arm64
@@ -63,18 +84,31 @@ jobs:
       - name: Build TorGate OS image via pi-gen Docker
         run: bash os-image/build.sh --skip-validate --version "${{ steps.meta.outputs.version }}"
 
-      - name: Upload image artifact
+      - name: Package standalone ARM64 binary and checksum
+        run: |
+          VER="${{ steps.meta.outputs.version }}"
+          cp "os-image/staging/bin/tor-gate" "os-image/deploy/tor-gate-v${VER}-linux-arm64"
+          (cd os-image/deploy && sha256sum "tor-gate-v${VER}-linux-arm64" > "tor-gate-v${VER}-linux-arm64.sha256")
+          ls -lh os-image/deploy/
+
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: torgate-os-v${{ steps.meta.outputs.version }}-arm64
+          retention-days: 14
           path: |
             os-image/deploy/torgate-os-v*.img.xz
             os-image/deploy/torgate-os-v*.img.xz.sha256
+            os-image/deploy/tor-gate-v*-linux-arm64
+            os-image/deploy/tor-gate-v*-linux-arm64.sha256
 
-      - name: Attach image to GitHub Release
+      - name: Attach release assets
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          generate_release_notes: true
           files: |
             os-image/deploy/torgate-os-v*.img.xz
             os-image/deploy/torgate-os-v*.img.xz.sha256
+            os-image/deploy/tor-gate-v*-linux-arm64
+            os-image/deploy/tor-gate-v*-linux-arm64.sha256

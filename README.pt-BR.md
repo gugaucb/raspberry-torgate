@@ -6,6 +6,7 @@
 [![Plataforma](https://img.shields.io/badge/Platform-Raspberry%20Pi%20ARM64-c51a4a.svg)](#compatibilidade-de-hardware)
 [![Versão Go](https://img.shields.io/badge/Go-1.23%2B-00ADD8.svg)](torgate/go.mod)
 [![Build TorGate OS](https://github.com/gugaucb/raspberry-torgate/actions/workflows/build-os-image.yml/badge.svg)](https://github.com/gugaucb/raspberry-torgate/actions/workflows/build-os-image.yml)
+[![CI](https://github.com/gugaucb/raspberry-torgate/actions/workflows/ci.yml/badge.svg)](https://github.com/gugaucb/raspberry-torgate/actions/workflows/ci.yml)
 
 O **Raspberry TorGate** transforma um Raspberry Pi dedicado (incluindo o **Raspberry Pi Zero 2 W** de 512 MB de RAM) em um *appliance* gateway **WireGuard → Tor** com arquitetura *fail-closed*, VPN administrativa isolada (`wg-admin`), painel HTTPS leve em Go para telemetria e gestão de dispositivos, e uma imagem de sistema operacional customizada reproduzível (**TorGate OS**) sem nenhum segredo pré-gravado.
 

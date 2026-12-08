@@ -6,6 +6,7 @@
 [![平台](https://img.shields.io/badge/Platform-Raspberry%20Pi%20ARM64-c51a4a.svg)](#硬件兼容性)
 [![Go 版本](https://img.shields.io/badge/Go-1.23%2B-00ADD8.svg)](torgate/go.mod)
 [![Build TorGate OS](https://github.com/gugaucb/raspberry-torgate/actions/workflows/build-os-image.yml/badge.svg)](https://github.com/gugaucb/raspberry-torgate/actions/workflows/build-os-image.yml)
+[![CI](https://github.com/gugaucb/raspberry-torgate/actions/workflows/ci.yml/badge.svg)](https://github.com/gugaucb/raspberry-torgate/actions/workflows/ci.yml)
 
 **Raspberry TorGate** 可将专用 Raspberry Pi（包括 512 MB 内存的 **Raspberry Pi Zero 2 W**）打造为具备故障安全（*fail-closed*）机制的 **WireGuard → Tor** 网关设备，提供隔离的管理 VPN（`wg-admin`）、基于 Go 编写的轻量级 HTTPS 遥测与设备管理面板，以及零预置密钥的可复现定制系统镜像（**TorGate OS**）。
 
