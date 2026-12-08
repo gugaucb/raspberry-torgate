@@ -92,7 +92,7 @@ jobs:
           ls -lh os-image/deploy/
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: torgate-os-v${{ steps.meta.outputs.version }}-arm64
           retention-days: 14
