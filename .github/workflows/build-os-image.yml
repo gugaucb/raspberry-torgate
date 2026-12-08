@@ -30,10 +30,10 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: '1.23'
 
@@ -53,7 +53,7 @@ jobs:
       contents: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Free disk space on runner
         run: |
@@ -61,13 +61,13 @@ jobs:
           df -h /
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: '1.23'
 
       - name: Setup QEMU for ARM64
         if: ${{ (inputs.runner || 'ubuntu-24.04-arm') == 'ubuntu-latest' }}
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
         with:
           platforms: arm64
 
@@ -92,7 +92,7 @@ jobs:
           ls -lh os-image/deploy/
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: torgate-os-v${{ steps.meta.outputs.version }}-arm64
           retention-days: 14
@@ -104,7 +104,7 @@ jobs:
 
       - name: Attach release assets
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           files: |
