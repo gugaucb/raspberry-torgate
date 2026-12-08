@@ -67,7 +67,7 @@ table inet torwg {
   chain vpn_nat {
     type nat hook prerouting priority dstnat; policy accept;
     iifname "wg0" meta nfproto ipv4 udp dport 53 redirect to :5353
-    iifname "wg0" meta nfproto ipv4 tcp redirect to :9040
+    iifname "wg0" meta nfproto ipv4 meta l4proto tcp redirect to :9040
   }
   chain vpn_input {
     type filter hook input priority -10; policy accept;
