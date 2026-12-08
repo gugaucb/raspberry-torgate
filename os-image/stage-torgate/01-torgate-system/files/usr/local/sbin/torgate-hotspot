@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+RUN_DIR="/run/torgate-setup"
+IFACE="${TG_WIFI_IFACE:-wlan0}"
+HOSTAPD_PID="${RUN_DIR}/hostapd.pid"
+DNSMASQ_PID="${RUN_DIR}/dnsmasq.pid"
+
+stop_hotspot() {
+  for pidfile in "$DNSMASQ_PID" "$HOSTAPD_PID"; do
+    if [[ -f "$pidfile" ]]; then
+      pid="$(cat "$pidfile" 2>/dev/null || true)"
+      if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || true
+        sleep 0.5
+        kill -9 "$pid" 2>/dev/null || true
+      fi
+      rm -f "$pidfile"
+    fi
+  done
+  ip addr flush dev "$IFACE" 2>/dev/null || true
+  if command -v nmcli >/dev/null 2>&1; then
+    nmcli device set "$IFACE" managed yes 2>/dev/null || true
+  fi
+}
+
+start_hotspot() {
+  mkdir -p -m 700 "$RUN_DIR"
+  stop_hotspot
+
+  if ! ip link show "$IFACE" >/dev/null 2>&1; then
+    echo "Interface Wi-Fi $IFACE não encontrada." >&2
+    exit 1
+  fi
+
+  local mac_suffix="0000"
+  if [[ -r "/sys/class/net/${IFACE}/address" ]]; then
+    mac_suffix="$(tr -d ':' < "/sys/class/net/${IFACE}/address" | tail -c 5 | tr '[:lower:]' '[:upper:]')"
+  fi
+  local ssid="TorGate-Setup-${mac_suffix}"
+  printf '%s\n' "$ssid" > "${RUN_DIR}/hotspot.ssid"
+
+  rfkill unblock wifi 2>/dev/null || true
+  if command -v nmcli >/dev/null 2>&1; then
+    nmcli device set "$IFACE" managed no 2>/dev/null || true
+  fi
+
+  ip link set "$IFACE" up
+  ip addr flush dev "$IFACE" 2>/dev/null || true
+  ip addr add 10.99.0.1/24 dev "$IFACE"
+
+  cat > "${RUN_DIR}/hostapd.conf" <<EOF
+interface=${IFACE}
+driver=nl80211
+ssid=${ssid}
+hw_mode=g
+channel=6
+ieee80211n=1
+wmm_enabled=1
+auth_algs=1
+wpa=2
+wpa_passphrase=torgate-setup
+wpa_key_mgmt=WPA-PSK
+rsn_pairwise=CCMP
+EOF
+  chmod 600 "${RUN_DIR}/hostapd.conf"
+
+  cat > "${RUN_DIR}/dnsmasq.conf" <<EOF
+interface=${IFACE}
+bind-interfaces
+listen-address=10.99.0.1
+dhcp-range=10.99.0.10,10.99.0.50,255.255.255.0,1h
+dhcp-option=option:router,10.99.0.1
+dhcp-option=option:dns-server,10.99.0.1
+address=/#/10.99.0.1
+no-resolv
+pid-file=${DNSMASQ_PID}
+EOF
+  chmod 600 "${RUN_DIR}/dnsmasq.conf"
+
+  hostapd -B -P "$HOSTAPD_PID" "${RUN_DIR}/hostapd.conf"
+  dnsmasq -C "${RUN_DIR}/dnsmasq.conf"
+  echo "Hotspot iniciado: SSID=${ssid} IP=10.99.0.1"
+}
+
+case "${1:-}" in
+  start) start_hotspot ;;
+  stop) stop_hotspot ;;
+  *) echo "Uso: torgate-hotspot start|stop" >&2; exit 2 ;;
+esac

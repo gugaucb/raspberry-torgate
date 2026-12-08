@@ -1,0 +1,29 @@
+# Local credentials, SSH keys, generated WireGuard profiles, and QR codes
+/credenciais.md
+/rpi_key
+/rpi_key.pub
+/*.conf
+/*_qr.png
+
+# Local machine deployment/audit reports containing personal IPs/hostnames
+/TORGATE_*.md
+
+# Pre-packaged release archives, pre-built root binary, and internal prompt
+/torgate-v*.zip
+/torgate/torgate-linux-arm64
+/torgate/prompt.md
+
+# Local agent/OS metadata & Python bytecode
+/.agents/
+.DS_Store
+__pycache__/
+*.py[cod]
+
+# OS image build artifacts
+os-image/work/
+os-image/deploy/
+os-image/staging/
+os-image/pi-gen/
+*.img
+*.img.xz
+*.sha256

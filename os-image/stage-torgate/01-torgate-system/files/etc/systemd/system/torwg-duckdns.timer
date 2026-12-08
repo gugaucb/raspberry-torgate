@@ -1,0 +1,13 @@
+[Unit]
+Description=Atualizar DuckDNS a cada 5 minutos
+ConditionPathExists=/etc/torwg/duckdns.env
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=5min
+RandomizedDelaySec=15s
+Persistent=true
+Unit=torwg-duckdns.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+ClientOnly 1
+SocksPort 127.0.0.1:9050
+TransPort 10.77.0.1:9040
+DNSPort 10.77.0.1:5353
+AutomapHostsOnResolve 1
+VirtualAddrNetworkIPv4 10.192.0.0/10
+
+# TorGate read-only controller (commands restricted in TorGate code)
+ControlPort 127.0.0.1:9051
+CookieAuthentication 1
+CookieAuthFileGroupReadable 1

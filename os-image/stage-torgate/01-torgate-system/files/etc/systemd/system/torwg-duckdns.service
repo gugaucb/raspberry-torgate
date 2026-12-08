@@ -1,0 +1,15 @@
+[Unit]
+Description=Atualizar endereco IPv4 no DuckDNS (WireGuard Tor)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/torwg/duckdns.env
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/torwg-duckdns-update
+User=root
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=/etc/torwg/duckdns.env

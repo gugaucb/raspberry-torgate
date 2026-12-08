@@ -1,0 +1,16 @@
+wireguard-tools
+tor
+nftables
+qrencode
+python3
+curl
+ca-certificates
+openssl
+sqlite3
+avahi-daemon
+dnsmasq-base
+hostapd
+iproute2
+iw
+rfkill
+sudo

@@ -1,0 +1,13 @@
+[Unit]
+Description=TorGate First-Boot Onboarding Orchestrator
+After=network-online.target NetworkManager.service
+Wants=network-online.target
+ConditionPathExists=!/etc/tor-gate/.provisioned
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/torgate-firstboot
+
+[Install]
+WantedBy=multi-user.target

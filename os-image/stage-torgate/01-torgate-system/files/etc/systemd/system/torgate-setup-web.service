@@ -1,0 +1,15 @@
+[Unit]
+Description=TorGate First-Boot Setup Web Wizard
+Requires=torgate-firstboot.service
+After=torgate-firstboot.service
+ConditionPathExists=!/etc/tor-gate/.provisioned
+
+[Service]
+Type=simple
+EnvironmentFile=-/run/torgate-setup/env
+ExecStart=/usr/local/bin/torgate-setup-web
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

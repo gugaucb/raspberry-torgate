@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -u
+
+printf '\n==========================================================\n'
+printf '             TORGATE OS — HEALTHCHECK                     \n'
+printf '==========================================================\n'
+printf 'Data: %s\n\n' "$(date -Is)"
+
+if [[ -f /etc/tor-gate/.provisioned ]]; then
+  printf 'Provisionamento: ATIVO\n'
+else
+  printf 'Provisionamento: PENDENTE (primeiro boot)\n'
+fi
+
+printf '\n--- Serviços systemd ---\n'
+for u in torwg-firewall wg-quick@wg0 tor@default tor-gate-admin-filter wg-quick@wg-admin tor-gate tor-circuit-watchdog.timer torwg-duckdns.timer; do
+  printf '%-30s : %s\n' "$u" "$(systemctl is-active "$u" 2>/dev/null || echo 'inativo')"
+done
+
+printf '\n--- Interfaces WireGuard ---\n'
+ip -brief address show wg0 2>/dev/null || echo "wg0 ausente"
+ip -brief address show wg-admin 2>/dev/null || echo "wg-admin ausente"
+wg show wg0 peers 2>/dev/null | sed 's/^/  peer wg0: /' || true
+
+printf '\n--- Firewall nftables ---\n'
+if nft list table inet torwg >/dev/null 2>&1; then
+  echo "Tabela inet torwg         : ATIVA"
+else
+  echo "Tabela inet torwg         : AUSENTE"
+fi
+if nft list table inet torgate_admin >/dev/null 2>&1; then
+  echo "Tabela inet torgate_admin : ATIVA"
+else
+  echo "Tabela inet torgate_admin : AUSENTE"
+fi
+
+printf '\n--- Fail-Closed (ip_forward) ---\n'
+printf 'IPv4 ip_forward : %s (esperado 0)\n' "$(sysctl -n net.ipv4.ip_forward 2>/dev/null || echo '?')"
+printf 'IPv6 forwarding : %s (esperado 0)\n' "$(sysctl -n net.ipv6.conf.all.forwarding 2>/dev/null || echo '?')"
+
+printf '\n--- ControlPort Tor ---\n'
+ss -ltn '( sport = :9051 )' 2>/dev/null || true
+
+printf '\n--- Recursos ---\n'
+free -h | grep -E 'Mem|Swap' || true
+df -h / | tail -n 1 || true
+if [[ -r /sys/class/thermal/thermal_zone0/temp ]]; then
+  awk '{printf "Temperatura CPU: %.1f°C\n", $1/1000}' /sys/class/thermal/thermal_zone0/temp
+fi
+
+printf '\n--- Teste rápido de saída Tor (SOCKS local) ---\n'
+curl -s -m 10 --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip 2>/dev/null || echo "FALHA ao consultar check.torproject.org"
+printf '\n==========================================================\n'

@@ -1,0 +1,10 @@
+work/
+deploy/
+staging/
+pi-gen/
+*.img
+*.img.xz
+*.sha256
+stage-torgate/01-torgate-system/files/usr/local/bin/tor-gate
+stage-torgate/01-torgate-system/files/usr/local/bin/torgate-setup-web
+stage-torgate/01-torgate-system/files/usr/local/sbin/tor-gate-peer

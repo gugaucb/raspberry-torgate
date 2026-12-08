@@ -1,0 +1,12 @@
+[Unit]
+Description=Executar watchdog de circuito Tor a cada 10 minutos
+ConditionPathExists=/etc/tor-gate/.provisioned
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+RandomizedDelaySec=20s
+Unit=tor-circuit-watchdog.service
+
+[Install]
+WantedBy=timers.target

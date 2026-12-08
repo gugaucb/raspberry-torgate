@@ -1,0 +1,13 @@
+[Unit]
+Description=Tor WireGuard VPN traffic guard
+After=network-pre.target
+Before=wg-quick@wg0.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/torwg-firewall start
+ExecStop=/usr/local/sbin/torwg-firewall stop
+
+[Install]
+WantedBy=multi-user.target

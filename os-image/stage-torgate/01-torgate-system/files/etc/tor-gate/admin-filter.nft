@@ -1,0 +1,12 @@
+table inet torgate_admin {
+  chain input {
+    type filter hook input priority -20; policy accept;
+    iifname "wg-admin" ip daddr 10.88.0.1 tcp dport 8443 accept
+    iifname "wg-admin" drop
+  }
+  chain forward {
+    type filter hook forward priority -20; policy accept;
+    iifname "wg-admin" drop
+    oifname "wg-admin" drop
+  }
+}

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+# shellcheck source=/dev/null
+source /etc/torwg/duckdns.env
+[[ "$DUCKDNS_DOMAIN" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || exit 1
+[[ "$DUCKDNS_TOKEN" =~ ^[a-zA-Z0-9-]{10,128}$ ]] || exit 1
+RESPONSE="$(curl --silent --show-error --fail --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 25 --config - <<EOF
+url = "https://www.duckdns.org/update?domains=${DUCKDNS_DOMAIN}&token=${DUCKDNS_TOKEN}&ip="
+EOF
+)" || { echo 'Falha de conexao ao atualizar DuckDNS' >&2; exit 1; }
+if [[ "$RESPONSE" == OK ]]; then
+    echo "DuckDNS atualizado: ${DUCKDNS_DOMAIN}.duckdns.org"
+else
+    echo 'DuckDNS retornou resposta de erro (KO ou inesperada)' >&2
+    exit 1
+fi

@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+/usr/sbin/nft -c -f /etc/tor-gate/admin-filter.nft
+/usr/sbin/nft list table inet torgate_admin >/dev/null 2>&1 && exit 0
+exec /usr/sbin/nft -f /etc/tor-gate/admin-filter.nft

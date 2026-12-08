@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+if [[ -f /etc/tor-gate/.provisioned ]]; then
+  exit 0
+fi
+
+RUN_DIR="/run/torgate-setup"
+mkdir -p -m 700 "$RUN_DIR"
+
+has_global_ipv4() {
+  ip -4 -o addr show scope global 2>/dev/null \
+    | awk '$2 != "lo" && $2 != "wg0" && $2 != "wg-admin" {print $4}' \
+    | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/'
+}
+
+# Aguarda ate 25s por conectividade LAN (Ethernet ou Wi-Fi gravado no Pi Imager)
+for _ in $(seq 1 25); do
+  if has_global_ipv4; then
+    break
+  fi
+  sleep 1
+done
+
+if has_global_ipv4; then
+  cat > "${RUN_DIR}/env" <<'EOF'
+TG_SETUP_MODE=lan
+TG_SETUP_LISTEN=:80
+TG_SETUP_PROVISIONED_FILE=/etc/tor-gate/.provisioned
+EOF
+  chmod 600 "${RUN_DIR}/env"
+  systemctl start avahi-daemon 2>/dev/null || true
+  systemctl start --no-block torgate-setup-web.service
+  exit 0
+fi
+
+# Sem LAN: escaneia redes Wi-Fi ANTES do hostapd assumir wlan0
+if command -v nmcli >/dev/null 2>&1; then
+  nmcli dev wifi rescan 2>/dev/null || true
+  sleep 2
+  nmcli -t -f SSID,SIGNAL,SECURITY dev wifi list 2>/dev/null | python3 -c '
+import json, sys
+seen = {}
+for line in sys.stdin:
+    line = line.rstrip("\n")
+    if not line:
+        continue
+    parts = line.split(":")
+    if len(parts) < 3:
+        continue
+    security = parts[-1].strip()
+    try:
+        signal = int(parts[-2].strip() or "0")
+    except ValueError:
+        signal = 0
+    ssid = ":".join(parts[:-2]).strip()
+    if not ssid:
+        continue
+    prev = seen.get(ssid)
+    if prev is None or signal > prev["signal"]:
+        seen[ssid] = {"ssid": ssid, "signal": signal, "security": security}
+out = sorted(seen.values(), key=lambda x: x["signal"], reverse=True)
+print(json.dumps(out, ensure_ascii=False))
+' > "${RUN_DIR}/wifi-scan.json" 2>/dev/null || echo '[]' > "${RUN_DIR}/wifi-scan.json"
+else
+  echo '[]' > "${RUN_DIR}/wifi-scan.json"
+fi
+chmod 600 "${RUN_DIR}/wifi-scan.json"
+
+/usr/local/sbin/torgate-hotspot start
+HOTSPOT_SSID="$(cat "${RUN_DIR}/hotspot.ssid" 2>/dev/null || echo 'TorGate-Setup')"
+
+cat > "${RUN_DIR}/env" <<EOF
+TG_SETUP_MODE=hotspot
+TG_SETUP_LISTEN=10.99.0.1:80
+TG_SETUP_HOTSPOT_SSID=${HOTSPOT_SSID}
+TG_SETUP_SCAN_FILE=${RUN_DIR}/wifi-scan.json
+TG_SETUP_PROVISIONED_FILE=/etc/tor-gate/.provisioned
+EOF
+chmod 600 "${RUN_DIR}/env"
+
+systemctl start --no-block torgate-setup-web.service

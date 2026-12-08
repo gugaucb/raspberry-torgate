@@ -1,0 +1,13 @@
+[Unit]
+Description=Watchdog de desempenho e renovação de circuito Tor
+After=tor@default.service
+ConditionPathExists=/etc/tor-gate/.provisioned
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tor-circuit-watchdog
+User=root
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

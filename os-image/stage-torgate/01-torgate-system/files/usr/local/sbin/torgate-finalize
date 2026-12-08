@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+if [[ ! -f /etc/tor-gate/.provisioned ]]; then
+  echo "Dispositivo ainda não provisionado." >&2
+  exit 1
+fi
+
+# Para e desabilita serviços do assistente de primeiro boot
+systemctl stop torgate-setup-web.service 2>/dev/null || true
+systemctl stop torgate-firstboot.service 2>/dev/null || true
+systemctl disable torgate-setup-web.service 2>/dev/null || true
+systemctl disable torgate-firstboot.service 2>/dev/null || true
+
+# Encerra hotspot temporário caso ativo
+/usr/local/sbin/torgate-hotspot stop 2>/dev/null || true
+
+# Remove anúncio mDNS do setup
+if [[ -f /etc/avahi/services/torgate-setup.service ]]; then
+  rm -f /etc/avahi/services/torgate-setup.service
+  systemctl reload-or-restart avahi-daemon 2>/dev/null || true
+fi
+
+# Conecta no Wi-Fi configurado durante o hotspot, se existir
+if [[ -f /etc/NetworkManager/system-connections/torgate-wifi.nmconnection ]] && command -v nmcli >/dev/null 2>&1; then
+  if [[ -f /etc/modprobe.d/torgate-regdom.conf ]]; then
+    reg="$(sed -n 's/.*ieee80211_regdom=\([A-Z]\{2\}\).*/\1/p' /etc/modprobe.d/torgate-regdom.conf | head -1)"
+    [[ -n "$reg" ]] && iw reg set "$reg" 2>/dev/null || true
+  fi
+  nmcli connection reload 2>/dev/null || true
+  nmcli connection up torgate-wifi 2>/dev/null || true
+fi
+
+# Inicia serviços de produção na ordem fail-closed
+systemctl daemon-reload
+systemctl enable --now torwg-firewall.service
+systemctl enable --now wg-quick@wg0.service
+systemctl enable --now tor@default.service
+systemctl enable --now tor-gate-admin-filter.service
+systemctl enable --now wg-quick@wg-admin.service
+systemctl enable --now tor-gate.service
+systemctl enable --now tor-circuit-watchdog.timer
+
+if [[ -f /etc/torwg/duckdns.env ]]; then
+  systemctl enable --now torwg-duckdns.timer
+fi
+
+rm -rf /run/torgate-setup
+echo "TorGate OS finalizado e em operação."

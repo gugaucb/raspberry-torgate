@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#06101e">
+  <title>TorGate OS — Configuração Inicial</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="header">
+      <div class="brand">
+        <div class="logo">◈ <span>TorGate</span> <small>OS</small></div>
+        <p class="tagline">Gateway WireGuard <span>→</span> Tor · Assistente de Primeiro Boot</p>
+      </div>
+      <div class="mode-badge" id="modeBadge">Detectando modo...</div>
+    </header>
+
+    <main>
+      <section id="setupView" class="card">
+        <div class="card-head">
+          <span class="eyebrow">PASSO 1 DE 2 · PROVISIONAMENTO SEGURO</span>
+          <h1>Configurar seu dispositivo</h1>
+          <p id="modeDescription">
+            Todas as chaves WireGuard, certificados TLS e credenciais serão gerados localmente neste Raspberry Pi agora.
+          </p>
+        </div>
+
+        <form id="setupForm" novalidate>
+          <fieldset id="wifiSection" class="group hidden">
+            <legend>Rede Wi-Fi doméstica</legend>
+            <p class="hint">Selecione a rede Wi-Fi em que o TorGate irá operar após concluir o assistente.</p>
+
+            <div class="field">
+              <label for="wifiSelect">Redes detectadas</label>
+              <select id="wifiSelect">
+                <option value="">Carregando redes...</option>
+              </select>
+            </div>
+
+            <div class="inline-check">
+              <input type="checkbox" id="wifiManualToggle">
+              <label for="wifiManualToggle">Digitar nome da rede (SSID) manualmente</label>
+            </div>
+
+            <div class="field hidden" id="wifiManualWrap">
+              <label for="wifiSsid">Nome da rede (SSID)</label>
+              <input id="wifiSsid" type="text" maxlength="32" autocomplete="off" placeholder="Ex.: MinhaRedeWiFi">
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label for="wifiPassword">Senha do Wi-Fi (deixe vazio se rede aberta)</label>
+                <input id="wifiPassword" type="password" maxlength="63" autocomplete="off" placeholder="Senha WPA2/WPA3">
+              </div>
+              <div class="field">
+                <label for="wifiCountry">País regulatório (2 letras)</label>
+                <input id="wifiCountry" type="text" maxlength="2" value="BR" pattern="[A-Za-z]{2}" required>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="group">
+            <legend>Endereço público / DDNS</legend>
+            <p class="hint">Endereço usado pelos seus dispositivos fora de casa para alcançar o Raspberry Pi.</p>
+
+            <div class="radio-row">
+              <label class="radio-card">
+                <input type="radio" name="endpointMode" value="duckdns" checked>
+                <span>
+                  <b>DuckDNS integrado</b>
+                  <small>Atualiza automaticamente o IP dinâmico a cada 5 minutos</small>
+                </span>
+              </label>
+              <label class="radio-card">
+                <input type="radio" name="endpointMode" value="custom">
+                <span>
+                  <b>IP Público ou DDNS próprio</b>
+                  <small>Use se você já possui IP fixo ou outro domínio DDNS</small>
+                </span>
+              </label>
+            </div>
+
+            <div id="duckdnsFields" class="grid-2">
+              <div class="field">
+                <label for="duckdnsDomain">Subdomínio DuckDNS</label>
+                <input id="duckdnsDomain" type="text" maxlength="80" autocomplete="off" placeholder="Ex.: meu-pi (sem .duckdns.org)">
+              </div>
+              <div class="field">
+                <label for="duckdnsToken">Token DuckDNS</label>
+                <input id="duckdnsToken" type="password" maxlength="128" autocomplete="off" placeholder="Token secreto da sua conta DuckDNS">
+              </div>
+            </div>
+
+            <div id="customEndpointField" class="field hidden">
+              <label for="customEndpoint">IPv4 público ou hostname DDNS</label>
+              <input id="customEndpoint" type="text" maxlength="200" autocomplete="off" placeholder="Ex.: vpn.seudominio.com ou 203.0.113.10">
+            </div>
+          </fieldset>
+
+          <details class="advanced">
+            <summary>Portas WireGuard (avançado)</summary>
+            <div class="grid-2">
+              <div class="field">
+                <label for="wgPort">Porta UDP da VPN Tor (wg0)</label>
+                <input id="wgPort" type="number" min="1024" max="65535" value="51900" required>
+              </div>
+              <div class="field">
+                <label for="adminPort">Porta UDP da VPN Admin (wg-admin)</label>
+                <input id="adminPort" type="number" min="1024" max="65535" value="51821" required>
+              </div>
+            </div>
+          </details>
+
+          <fieldset class="group">
+            <legend>Senha administrativa do painel TorGate</legend>
+            <p class="hint">Usada para autenticar no dashboard HTTPS em <code>https://10.88.0.1:8443</code>. Mínimo de 12 caracteres.</p>
+            <div class="grid-2">
+              <div class="field">
+                <label for="adminPassword">Nova senha administrativa</label>
+                <input id="adminPassword" type="password" minlength="12" maxlength="256" autocomplete="new-password" required>
+              </div>
+              <div class="field">
+                <label for="adminPasswordConfirm">Confirmar senha</label>
+                <input id="adminPasswordConfirm" type="password" minlength="12" maxlength="256" autocomplete="new-password" required>
+              </div>
+            </div>
+          </fieldset>
+
+          <div id="formError" class="alert hidden" role="alert"></div>
+
+          <div class="actions">
+            <button type="submit" id="submitBtn" class="primary">Gerar Chaves e Provisionar TorGate</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="resultView" class="card hidden">
+        <div class="card-head">
+          <span class="eyebrow success-text">PASSO 2 DE 2 · CHAVES GERADAS</span>
+          <h1>Salve seus perfis WireGuard antes de concluir</h1>
+          <p>
+            Cada QR Code e arquivo <code>.conf</code> abaixo contém uma chave privada única. Guarde-os em segurança e importe no aplicativo WireGuard.
+          </p>
+        </div>
+
+        <div class="qr-grid">
+          <article class="qr-card">
+            <h2>1. VPN Tor (Navegação Anônima)</h2>
+            <p class="hint">Todo o tráfego deste perfil passa pela rede Tor (<code>wg0</code>).</p>
+            <div class="qr-box"><img id="vpnQr" alt="QR Code da VPN Tor"></div>
+            <button type="button" id="downloadVpnBtn" class="secondary">Baixar tor-vpn.conf</button>
+          </article>
+
+          <article class="qr-card">
+            <h2>2. VPN Administrativa (Painel)</h2>
+            <p class="hint">Acesso exclusivo ao painel TorGate em <code>https://10.88.0.1:8443</code> (<code>wg-admin</code>).</p>
+            <div class="qr-box"><img id="adminQr" alt="QR Code da VPN Administrativa"></div>
+            <button type="button" id="downloadAdminBtn" class="secondary">Baixar tor-admin.conf</button>
+          </article>
+        </div>
+
+        <div class="info-box">
+          <h3>Checklist para concluir a instalação</h3>
+          <ul>
+            <li>Encaminhe no seu roteador doméstico as portas: <strong id="portsSummary">UDP 51900 e UDP 51821</strong> para o IP local deste Raspberry Pi.</li>
+            <li>Após conectar na VPN Admin, acesse <code id="dashboardUrl">https://10.88.0.1:8443</code>.</li>
+            <li>Fingerprint SHA-256 do certificado TLS autoassinado (valide no primeiro acesso):<br><code id="tlsFingerprint" class="mono-wrap">—</code></li>
+          </ul>
+        </div>
+
+        <div id="finishError" class="alert hidden" role="alert"></div>
+        <div id="finishDone" class="success-box hidden" role="status">
+          <strong>TorGate ativado!</strong> O assistente inicial está sendo encerrado permanentemente.
+          Se você estava conectado ao hotspot temporário, reconecte seu dispositivo à sua rede normal e ative a VPN WireGuard.
+        </div>
+
+        <div class="actions">
+          <button type="button" id="finishBtn" class="primary">Concluir e Ativar TorGate</button>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

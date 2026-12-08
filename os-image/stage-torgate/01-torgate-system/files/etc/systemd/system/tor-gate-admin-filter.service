@@ -1,0 +1,13 @@
+[Unit]
+Description=TorGate administrative VPN firewall
+After=network-pre.target
+Before=wg-quick@wg-admin.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/tor-gate-admin-filter
+ExecStop=/bin/true
+
+[Install]
+WantedBy=multi-user.target

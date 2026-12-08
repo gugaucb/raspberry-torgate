@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+[[ $EUID -eq 0 ]] || { echo "Execute com sudo: sudo torgate-factory-reset" >&2; exit 1; }
+
+if [[ "${TG_CONFIRM_RESET:-}" != "RESET" ]]; then
+  printf '\nATENÇÃO: isto apagará todas as chaves WireGuard, peers, certificados TLS, senha administrativa e banco de métricas.\n'
+  printf 'O dispositivo retornará ao assistente de primeiro boot após reiniciar.\n'
+  printf 'Digite RESET para confirmar: '
+  read -r answer
+  [[ "$answer" == "RESET" ]] || { echo "Cancelado."; exit 1; }
+fi
+
+for svc in tor-gate tor-circuit-watchdog.timer torwg-duckdns.timer wg-quick@wg-admin tor@default wg-quick@wg0; do
+  systemctl stop "$svc" 2>/dev/null || true
+  systemctl disable "$svc" 2>/dev/null || true
+done
+
+/usr/local/sbin/torgate-hotspot stop 2>/dev/null || true
+
+rm -f /etc/wireguard/wg0.conf /etc/wireguard/wg-admin.conf
+rm -f /etc/torwg/config.env /etc/torwg/duckdns.env /etc/torwg/mobile.conf
+rm -f /etc/tor-gate/.provisioned /etc/tor-gate/password.hash /etc/tor-gate/tls.key /etc/tor-gate/tls.crt \
+      /etc/tor-gate/admin-mobile.conf /etc/tor-gate/peers.json
+rm -rf /var/lib/tor-gate/*
+rm -rf /run/torgate-setup
+rm -f /etc/NetworkManager/system-connections/torgate-wifi.nmconnection
+rm -f /etc/modprobe.d/torgate-regdom.conf
+
+cat > /etc/avahi/services/torgate-setup.service <<'XML'
+<?xml version="1.0" standalone="no"?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<service-group>
+  <name replace-wildcards="yes">TorGate Setup on %h</name>
+  <service>
+    <type>_http._tcp</type>
+    <port>80</port>
+  </service>
+</service-group>
+XML
+chmod 644 /etc/avahi/services/torgate-setup.service
+
+systemctl enable torgate-firstboot.service
+echo "Factory reset concluído. Execute 'sudo reboot' para iniciar o assistente de primeiro boot."

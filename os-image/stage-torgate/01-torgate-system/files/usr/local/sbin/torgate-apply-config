@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""TorGate first-boot provisioning engine (reads JSON on stdin, zero secrets on argv)."""
+import base64
+import datetime
+import json
+import os
+import pathlib
+import pwd
+import grp
+import re
+import subprocess
+import sys
+import tempfile
+import uuid
+
+RE_DUCK_DOMAIN = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+RE_DUCK_TOKEN = re.compile(r"^[A-Za-z0-9-]{10,128}$")
+RE_ENDPOINT = re.compile(r"^[A-Za-z0-9.-]{1,200}$")
+RE_COUNTRY = re.compile(r"^[A-Z]{2}$")
+
+
+def has_ctrl(s: str) -> bool:
+    return any(ord(c) < 0x20 or ord(c) == 0x7F for c in s)
+
+
+def atomic_write(path: pathlib.Path, content: str, mode: int = 0o600) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix="." + path.name + ".", dir=str(path.parent))
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def maybe_chown(path: pathlib.Path, user: str = "root", group: str = "root") -> None:
+    if os.geteuid() != 0 or os.environ.get("TG_SKIP_CHOWN") == "1":
+        return
+    uid = pwd.getpwnam(user).pw_uid if user else -1
+    gid = grp.getgrnam(group).gr_gid if group else -1
+    os.chown(path, uid, gid)
+
+
+def run_cmd(args: list[str], stdin_data: bytes | None = None, timeout: int = 20) -> bytes:
+    res = subprocess.run(
+        args,
+        input=stdin_data,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=True,
+        timeout=timeout,
+    )
+    return res.stdout
+
+
+def wg_keypair() -> tuple[str, str]:
+    priv = run_cmd(["wg", "genkey"]).decode("utf-8").strip()
+    pub = run_cmd(["wg", "pubkey"], stdin_data=(priv + "\n").encode("utf-8")).decode("utf-8").strip()
+    return priv, pub
+
+
+def qr_png_b64(profile: str) -> str:
+    img = run_cmd(["qrencode", "-t", "PNG", "-s", "5", "-m", "2", "-o", "-"], stdin_data=profile.encode("utf-8"))
+    return base64.b64encode(img).decode("ascii")
+
+
+def validate(data: dict) -> dict:
+    if not isinstance(data, dict):
+        raise ValueError("JSON inválido")
+
+    mode = str(data.get("mode", "lan")).strip().lower()
+    if mode not in ("lan", "hotspot"):
+        raise ValueError("Modo inválido")
+
+    wg_port = int(data.get("wg_port", 51900))
+    admin_port = int(data.get("admin_port", 51821))
+    if not (1024 <= wg_port <= 65535) or not (1024 <= admin_port <= 65535) or wg_port == admin_port:
+        raise ValueError("Portas WireGuard inválidas")
+
+    admin_password = str(data.get("admin_password", ""))
+    if not (12 <= len(admin_password) <= 256) or has_ctrl(admin_password):
+        raise ValueError("Senha administrativa inválida")
+
+    ep_mode = str(data.get("endpoint_mode", "")).strip().lower()
+    duck_domain = ""
+    duck_token = ""
+    if ep_mode == "duckdns":
+        duck_domain = str(data.get("duckdns_domain", "")).strip().lower()
+        if duck_domain.endswith(".duckdns.org"):
+            duck_domain = duck_domain[: -len(".duckdns.org")]
+        duck_token = str(data.get("duckdns_token", "")).strip()
+        if not RE_DUCK_DOMAIN.match(duck_domain):
+            raise ValueError("Subdomínio DuckDNS inválido")
+        if not RE_DUCK_TOKEN.match(duck_token):
+            raise ValueError("Token DuckDNS inválido")
+        endpoint = f"{duck_domain}.duckdns.org"
+    elif ep_mode == "custom":
+        endpoint = str(data.get("custom_endpoint", "")).strip()
+        if not RE_ENDPOINT.match(endpoint) or endpoint.startswith(".") or endpoint.endswith(".") or ".." in endpoint:
+            raise ValueError("Endpoint personalizado inválido")
+    else:
+        raise ValueError("Modo de endpoint inválido")
+
+    country = str(data.get("wifi_country", "BR")).strip().upper() or "BR"
+    if not RE_COUNTRY.match(country):
+        raise ValueError("País Wi-Fi inválido")
+
+    wifi_ssid = str(data.get("wifi_ssid", "")).strip()
+    wifi_password = str(data.get("wifi_password", ""))
+    if mode == "hotspot":
+        if not (1 <= len(wifi_ssid) <= 32) or has_ctrl(wifi_ssid):
+            raise ValueError("SSID Wi-Fi inválido")
+        if wifi_password and (not (8 <= len(wifi_password) <= 63) or has_ctrl(wifi_password)):
+            raise ValueError("Senha Wi-Fi inválida")
+    elif wifi_ssid:
+        if len(wifi_ssid) > 32 or has_ctrl(wifi_ssid):
+            raise ValueError("SSID Wi-Fi inválido")
+        if wifi_password and (not (8 <= len(wifi_password) <= 63) or has_ctrl(wifi_password)):
+            raise ValueError("Senha Wi-Fi inválida")
+
+    return {
+        "mode": mode,
+        "endpoint_mode": ep_mode,
+        "endpoint": endpoint,
+        "duckdns_domain": duck_domain,
+        "duckdns_token": duck_token,
+        "wg_port": wg_port,
+        "admin_port": admin_port,
+        "admin_password": admin_password,
+        "wifi_ssid": wifi_ssid,
+        "wifi_password": wifi_password,
+        "wifi_country": country,
+    }
+
+
+def main() -> None:
+    os.umask(0o077)
+    root = pathlib.Path(os.environ.get("TG_ROOT", "/"))
+    torgate_bin = os.environ.get("TG_BIN_TORGATE", "/usr/local/bin/tor-gate")
+
+    etc_torwg = root / "etc/torwg"
+    etc_torgate = root / "etc/tor-gate"
+    etc_wg = root / "etc/wireguard"
+    var_torgate = root / "var/lib/tor-gate"
+    nm_dir = root / "etc/NetworkManager/system-connections"
+    modprobe_dir = root / "etc/modprobe.d"
+    marker = etc_torgate / ".provisioned"
+
+    if marker.exists():
+        raise RuntimeError("Dispositivo já provisionado (.provisioned presente)")
+
+    raw = sys.stdin.read(32768)
+    cfg = validate(json.loads(raw))
+
+    for d, mode in [(etc_torwg, 0o700), (etc_wg, 0o700), (etc_torgate, 0o750), (var_torgate, 0o700)]:
+        d.mkdir(parents=True, exist_ok=True)
+        os.chmod(d, mode)
+    maybe_chown(etc_torgate, "root", "torgate")
+    maybe_chown(var_torgate, "torgate", "torgate")
+
+    wg_srv_priv, wg_srv_pub = wg_keypair()
+    wg_mob_priv, wg_mob_pub = wg_keypair()
+    adm_srv_priv, adm_srv_pub = wg_keypair()
+    adm_mob_priv, adm_mob_pub = wg_keypair()
+
+    wg0_conf = (
+        "[Interface]\n"
+        "Address = 10.77.0.1/24, fd42:77:0:0::1/64\n"
+        f"ListenPort = {cfg['wg_port']}\n"
+        f"PrivateKey = {wg_srv_priv}\n"
+        "SaveConfig = false\n\n"
+        "[Peer]\n"
+        f"PublicKey = {wg_mob_pub}\n"
+        "AllowedIPs = 10.77.0.2/32, fd42:77:0:0::2/128\n"
+    )
+    atomic_write(etc_wg / "wg0.conf", wg0_conf, 0o600)
+
+    wg_admin_conf = (
+        "[Interface]\n"
+        "Address = 10.88.0.1/24\n"
+        f"ListenPort = {cfg['admin_port']}\n"
+        f"PrivateKey = {adm_srv_priv}\n"
+        "SaveConfig = false\n\n"
+        "[Peer]\n"
+        f"PublicKey = {adm_mob_pub}\n"
+        "AllowedIPs = 10.88.0.2/32\n"
+    )
+    atomic_write(etc_wg / "wg-admin.conf", wg_admin_conf, 0o600)
+
+    vpn_profile = (
+        "[Interface]\n"
+        f"PrivateKey = {wg_mob_priv}\n"
+        "Address = 10.77.0.2/32, fd42:77:0:0::2/128\n"
+        "DNS = 10.77.0.1\n"
+        "MTU = 1280\n\n"
+        "[Peer]\n"
+        f"PublicKey = {wg_srv_pub}\n"
+        f"Endpoint = {cfg['endpoint']}:{cfg['wg_port']}\n"
+        "AllowedIPs = 0.0.0.0/0, ::/0\n"
+        "PersistentKeepalive = 25\n"
+    )
+    atomic_write(etc_torwg / "mobile.conf", vpn_profile, 0o600)
+
+    admin_profile = (
+        "[Interface]\n"
+        f"PrivateKey = {adm_mob_priv}\n"
+        "Address = 10.88.0.2/32\n"
+        "MTU = 1280\n\n"
+        "[Peer]\n"
+        f"PublicKey = {adm_srv_pub}\n"
+        f"Endpoint = {cfg['endpoint']}:{cfg['admin_port']}\n"
+        "AllowedIPs = 10.88.0.1/32\n"
+        "PersistentKeepalive = 25\n"
+    )
+    atomic_write(etc_torgate / "admin-mobile.conf", admin_profile, 0o600)
+
+    config_env = f"ENDPOINT={cfg['endpoint']}\nPORT={cfg['wg_port']}\n"
+    atomic_write(etc_torwg / "config.env", config_env, 0o600)
+    atomic_write(etc_torgate / "peers.json", "[]\n", 0o600)
+
+    if cfg["endpoint_mode"] == "duckdns":
+        duck_env = f"DUCKDNS_DOMAIN={cfg['duckdns_domain']}\nDUCKDNS_TOKEN={cfg['duckdns_token']}\n"
+        atomic_write(etc_torwg / "duckdns.env", duck_env, 0o600)
+
+    pass_hash = run_cmd([torgate_bin, "hash-password"], stdin_data=cfg["admin_password"].encode("utf-8")).decode("utf-8").strip()
+    pass_file = etc_torgate / "password.hash"
+    atomic_write(pass_file, pass_hash + "\n", 0o640)
+    maybe_chown(pass_file, "root", "torgate")
+
+    tls_key = etc_torgate / "tls.key"
+    tls_crt = etc_torgate / "tls.crt"
+    run_cmd([
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-sha256", "-nodes",
+        "-days", "825", "-subj", "/CN=10.88.0.1",
+        "-addext", "subjectAltName=IP:10.88.0.1",
+        "-keyout", str(tls_key), "-out", str(tls_crt),
+    ])
+    os.chmod(tls_key, 0o640)
+    maybe_chown(tls_key, "root", "torgate")
+    os.chmod(tls_crt, 0o644)
+
+    fp_raw = run_cmd(["openssl", "x509", "-noout", "-fingerprint", "-sha256", "-in", str(tls_crt)]).decode("utf-8").strip()
+    fingerprint = fp_raw.split("=", 1)[-1].strip()
+
+    if cfg["wifi_ssid"]:
+        nm_uuid = str(uuid.uuid4())
+        nm_conf = (
+            "[connection]\n"
+            "id=torgate-wifi\n"
+            f"uuid={nm_uuid}\n"
+            "type=wifi\n"
+            "autoconnect=true\n\n"
+            "[wifi]\n"
+            "mode=infrastructure\n"
+            f"ssid={cfg['wifi_ssid']}\n\n"
+        )
+        if cfg["wifi_password"]:
+            nm_conf += (
+                "[wifi-security]\n"
+                "key-mgmt=wpa-psk\n"
+                f"psk={cfg['wifi_password']}\n\n"
+            )
+        nm_conf += "[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n"
+        atomic_write(nm_dir / "torgate-wifi.nmconnection", nm_conf, 0o600)
+        atomic_write(modprobe_dir / "torgate-regdom.conf", f"options cfg80211 ieee80211_regdom={cfg['wifi_country']}\n", 0o644)
+
+    vpn_qr = qr_png_b64(vpn_profile)
+    admin_qr = qr_png_b64(admin_profile)
+
+    prov_info = (
+        f"provisioned_at={datetime.datetime.now(datetime.timezone.utc).isoformat()}\n"
+        f"mode={cfg['mode']}\n"
+        f"wg_port={cfg['wg_port']}\n"
+        f"admin_port={cfg['admin_port']}\n"
+    )
+    atomic_write(marker, prov_info, 0o600)
+
+    out = {
+        "vpn_profile": vpn_profile,
+        "vpn_qr_png_b64": vpn_qr,
+        "admin_profile": admin_profile,
+        "admin_qr_png_b64": admin_qr,
+        "tls_fingerprint_sha256": fingerprint,
+        "wg_port": cfg["wg_port"],
+        "admin_port": cfg["admin_port"],
+        "dashboard_url": "https://10.88.0.1:8443",
+    }
+    print(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(f"torgate-apply-config: {exc}", file=sys.stderr)
+        sys.exit(1)

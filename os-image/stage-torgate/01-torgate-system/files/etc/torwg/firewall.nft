@@ -1,0 +1,25 @@
+table inet torwg {
+  chain guard {
+    type filter hook prerouting priority -150; policy accept;
+    iifname "wg0" meta nfproto ipv6 drop
+    iifname "wg0" meta l4proto udp udp dport != 53 drop
+    iifname "wg0" meta l4proto tcp tcp dport 53 drop
+    iifname "wg0" meta l4proto != { tcp, udp } drop
+  }
+  chain vpn_nat {
+    type nat hook prerouting priority dstnat; policy accept;
+    iifname "wg0" meta nfproto ipv4 udp dport 53 redirect to :5353
+    iifname "wg0" meta nfproto ipv4 tcp redirect to :9040
+  }
+  chain vpn_input {
+    type filter hook input priority -10; policy accept;
+    iifname "wg0" ip protocol tcp tcp dport 9040 accept
+    iifname "wg0" ip protocol udp udp dport 5353 accept
+    iifname "wg0" drop
+  }
+  chain vpn_forward {
+    type filter hook forward priority -10; policy accept;
+    iifname "wg0" drop
+    oifname "wg0" drop
+  }
+}
